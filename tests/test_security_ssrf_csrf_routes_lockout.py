@@ -468,7 +468,14 @@ def test_route_walk_security():
 
     classified_routes = set()
 
+    all_routes = []
     for route in app.routes:
+        if hasattr(route, "original_router") and hasattr(route.original_router, "routes"):
+            all_routes.extend(route.original_router.routes)
+        else:
+            all_routes.append(route)
+
+    for route in all_routes:
         path = getattr(route, "path", None)
         if not path:
             continue
@@ -499,9 +506,12 @@ def test_route_walk_security():
         if is_public:
             continue
 
-        # Non-public route MUST be under /api/
-        if not path.startswith("/api/"):
+        # Non-public route MUST be under /api/ or the protected proxy gateway route /v1/chat/completions
+        if not (path.startswith("/api/") or path == "/v1/chat/completions"):
             pytest.fail(f"Unclassified new route found outside public allowlist: {path}")
+
+        if path == "/v1/chat/completions":
+            classified_routes.add("protected_gateway")
 
         # Test every non-public route: returns 401 without credentials
         walk_client = TestClient(app)
@@ -533,6 +543,6 @@ def test_route_walk_security():
                     f"Cross-tenant leak on {method} {path}: expected 404/403 for org-B key, got {res_cross.status_code}"
                 )
 
-    # Confirm all categories in public allowlist were matched
-    for cat in ["health", "readiness", "metrics", "login", "accept-invitation", "static"]:
-        assert cat in classified_routes, f"Public allowlist category '{cat}' was not encountered in routes"
+    # Confirm all categories in public allowlist and protected gateway were matched
+    for cat in ["health", "readiness", "metrics", "login", "accept-invitation", "static", "protected_gateway"]:
+        assert cat in classified_routes, f"Required route category '{cat}' was not encountered in routes"

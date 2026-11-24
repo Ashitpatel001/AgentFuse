@@ -4,7 +4,7 @@ import logging
 import asyncio
 from typing import Dict, Any, Optional
 import httpx
-from fastapi import APIRouter, Request, Response, HTTPException, status
+from fastapi import APIRouter, Request, Response, HTTPException, status, Depends
 from fastapi.responses import JSONResponse
 
 from agentfuse.runtime.hashing import deterministic_hash
@@ -16,6 +16,7 @@ from agentfuse.storage.postgres import (
 from agentfuse.models.run import AgentRun
 from agentfuse.models.incident import Incident
 from agentfuse.server import sse_bus
+from agentfuse.server.api import get_current_user, User
 
 logger = logging.getLogger("agentfuse.gateway")
 
@@ -44,7 +45,10 @@ def estimate_cost(model: str, prompt_tokens: int, completion_tokens: int) -> flo
 
 
 @gateway_router.post("/v1/chat/completions")
-async def chat_completions_proxy(request: Request):
+async def chat_completions_proxy(
+    request: Request,
+    user: User = Depends(get_current_user)
+):
     """
     OpenAI-Compatible Proxy Gateway with Deterministic Circuit Breaking.
     
@@ -148,7 +152,7 @@ async def chat_completions_proxy(request: Request):
             save_incident(incident)
             # Notify frontend via SSE
             sse_bus.publish(
-                "default_org",
+                user.org_id,
                 "incident_created",
                 {
                     "incident_id": incident_id,

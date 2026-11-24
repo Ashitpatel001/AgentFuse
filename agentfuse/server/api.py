@@ -262,6 +262,9 @@ def get_current_user(
     cookie. Both resolve to the same User + RBAC role — one authorization path.
     """
     # --- Plane 1: machine auth (API key), when presented ---
+    if not api_key:
+        api_key = request.headers.get("X-AgentFuse-Key")
+
     if api_key:
         try:
             db_key = get_api_key_by_hash(hash_key(api_key))
