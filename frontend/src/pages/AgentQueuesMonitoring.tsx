@@ -1,40 +1,48 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { 
-  AlertTriangle, 
-  CheckCircle, 
-  Clock, 
-  Cpu, 
-  Layers, 
-  Pause, 
-  Play, 
-  RotateCcw, 
-  Search, 
-  ShieldAlert, 
-  ShieldCheck, 
-  TrendingUp, 
-  Zap, 
-  Eye, 
-  X, 
-  BarChart3, 
-  ArrowUpRight, 
-  RefreshCw 
+import {
+  Play,
+  Search,
+  Eye,
+  X,
+  RefreshCw,
+  AlertTriangle,
+  ArrowUpRight,
 } from "lucide-react";
 import { api } from "../api";
-import { LoadingState } from "../components/ui";
+import {
+  LoadingState,
+  Badge,
+  Button,
+  StatusDot,
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from "../components/ui";
+import { MetricsBar } from "../components/MetricsBar";
+import { AgentFlowMap } from "../components/AgentFlowMap";
 import { cn, relativeTime } from "../utils";
+import { useRole } from "../hooks/useRole";
 import type { Incident, Run } from "../types";
+
+const STAGES = ["Ingest", "Plan", "Exec", "Gate", "Done"];
 
 export function AgentQueuesMonitoring() {
   const queryClient = useQueryClient();
+  const { isOperator, handleApiError } = useRole();
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const [timeRange, setTimeRange] = useState<string>("live");
 
-  // Fetch Fleet (Agents), Runs, Incidents, and Metrics
-  const { data: fleet = [], isLoading: isFleetLoading, refetch: refetchFleet } = useQuery({
+  const {
+    data: fleet = [],
+    isLoading: isFleetLoading,
+    refetch: refetchFleet,
+  } = useQuery({
     queryKey: ["fleet"],
     queryFn: () => api.getFleet(),
     refetchInterval: 5000,
@@ -52,761 +60,503 @@ export function AgentQueuesMonitoring() {
     refetchInterval: 5000,
   });
 
-  const { data: metrics } = useQuery({
-    queryKey: ["metrics"],
-    queryFn: () => api.getMetrics(),
-    refetchInterval: 10000,
-  });
-
-  // Timeline for selected run in the trace drawer
   const { data: selectedTimeline = [], isLoading: isTimelineLoading } = useQuery({
     queryKey: ["timeline", selectedRunId],
     queryFn: () => (selectedRunId ? api.getRunTimeline(selectedRunId) : Promise.resolve([])),
-    enabled: !!selectedRunId,
+    enabled: Boolean(selectedRunId),
   });
 
-  // Resume mutation for paused agents
   const resumeMutation = useMutation({
     mutationFn: (runId: string) => api.resumeRun(runId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["fleet"] });
       queryClient.invalidateQueries({ queryKey: ["runs"] });
       queryClient.invalidateQueries({ queryKey: ["incidents"] });
+      queryClient.invalidateQueries({ queryKey: ["incidents_badge"] });
       queryClient.invalidateQueries({ queryKey: ["timeline", selectedRunId] });
     },
+    onError: handleApiError,
   });
 
-  const allRuns: Run[] = runsData?.data || [];
-  const allIncidents: Incident[] = incidentsData?.data || [];
-
-  // Match runs with incidents and fleet metadata
   const mappedTasks = useMemo(() => {
-    return fleet.map((agent: any, idx: number) => {
+    const allRuns: Run[] = runsData?.data || [];
+    const allIncidents: Incident[] = incidentsData?.data || [];
+
+    return fleet.map((agent: any) => {
       const run = allRuns.find((r) => r.run_id === agent.run_id);
-      const incident = allIncidents.find((inc) => inc.run_id === agent.run_id && inc.status === "OPEN");
-      const pastIncident = allIncidents.find((inc) => inc.run_id === agent.run_id);
+      const activeIncident = allIncidents.find(
+        (inc) => inc.run_id === agent.run_id && inc.status === "OPEN"
+      );
 
-      // Synthesize realistic pipeline stage and task details
-      const stages = ["Ingest", "Plan", "Tool Exec", "Safety Gate", "Complete"];
-      let stageIndex = 2; // Default Tool Exec
-      if (agent.status === "completed") stageIndex = 4;
-      else if (agent.status === "paused") stageIndex = 3; // halted at Safety Gate
-      else if (idx % 3 === 0) stageIndex = 1;
-
-      // Realistic task titles based on agent_id
-      const taskDescriptions: Record<string, string> = {
-        "support-ticket-router": "Classify incoming enterprise support tier & route to SLA queue",
-        "sql-analyst-agent": "Generate multi-join analytical aggregation query with schema verification",
-        "document-summarizer-prod": "Extract high-density executive summary from 80-page quarterly 10-K",
-        "code-reviewer-bot": "Run static taint analysis & dependency check on git pull request #418",
-        "billing-reconciliation-worker": "Match Stripe webhook payment events against internal double-entry ledger",
-        "inventory-sync-pipeline": "Reconcile SKU inventory delta across 4 regional warehouse nodes",
-        "cve-triage-assistant": "Cross-reference newly published NVD CVEs against production SBOM",
-        "insurance-claims-agent": "Evaluate policy coverage terms & estimate preliminary damage settlement",
-        "crm-lead-enricher": "Enrich inbound B2B lead profile with Clearbit & LinkedIn graph attributes",
-      };
-
-      const taskName = taskDescriptions[agent.agent_id] || `Autonomous goal execution for ${agent.agent_id}`;
-
-      // Estimated token and cost consumption
-      const totalTokens = run ? (run as any).total_tokens || 14200 + idx * 8400 : 18500 + idx * 4200;
-      const totalCost = run ? (run as any).total_cost || (totalTokens * 0.000015).toFixed(4) : (totalTokens * 0.000015).toFixed(4);
+      const statusLower = String(agent.status || "").toLowerCase();
+      let stageIndex = 2;
+      if (statusLower === "completed") stageIndex = 4;
+      else if (statusLower === "paused" || statusLower === "pause_requested") stageIndex = 3;
+      else if (statusLower === "failed") stageIndex = 3;
 
       return {
-        run_id: agent.run_id,
-        agent_id: agent.agent_id,
-        status: agent.status,
-        protection_mode: agent.protection_mode,
-        framework: run?.framework || (idx % 2 === 0 ? "LangGraph" : idx % 3 === 0 ? "CrewAI" : "AutoGen"),
-        start_time: agent.start_time,
-        event_count: agent.event_count || (run as any)?.event_count || 12 + idx * 7,
-        currentStage: stages[stageIndex],
+        run_id: String(agent.run_id),
+        agent_id: String(agent.agent_id),
+        status: String(agent.status || "running"),
+        protection_mode: String(agent.protection_mode || run?.protection_mode || "ACTIVE"),
+        framework: String(agent.framework || run?.framework || "LangGraph"),
+        start_time: agent.start_time || run?.start_time || null,
+        event_count: Number(agent.event_count ?? 0),
         stageIndex,
-        taskName,
-        totalTokens,
-        totalCost,
-        activeIncident: incident,
-        historicalIncident: pastIncident,
+        totalTokens: Number(run?.total_tokens ?? agent.total_tokens ?? 0),
+        totalCost: Number(run?.total_cost ?? agent.total_cost ?? 0),
+        activeIncident,
       };
     });
-  }, [fleet, allRuns, allIncidents]);
+  }, [fleet, runsData, incidentsData]);
 
-  // Filter tasks based on search & status filter
   const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return mappedTasks.filter((task) => {
-      const matchesSearch = 
-        task.agent_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        task.run_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        task.taskName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        task.framework.toLowerCase().includes(searchQuery.toLowerCase());
+      if (q) {
+        const hit =
+          task.agent_id.toLowerCase().includes(q) ||
+          task.run_id.toLowerCase().includes(q) ||
+          task.framework.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
 
-      if (!matchesSearch) return false;
-
-      if (statusFilter === "ALL") return true;
-      if (statusFilter === "RUNNING") return ["running", "resuming", "resume_requested"].includes(task.status.toLowerCase());
-      if (statusFilter === "PAUSED") return ["paused", "pause_requested"].includes(task.status.toLowerCase());
-      if (statusFilter === "COMPLETED") return task.status.toLowerCase() === "completed";
-      if (statusFilter === "FAILED") return task.status.toLowerCase() === "failed";
+      const s = task.status.toLowerCase();
+      if (statusFilter === "RUNNING") return ["running", "resuming", "resume_requested"].includes(s);
+      if (statusFilter === "PAUSED") return ["paused", "pause_requested"].includes(s);
+      if (statusFilter === "COMPLETED") return s === "completed";
+      if (statusFilter === "FAILED") return s === "failed";
       return true;
     });
   }, [mappedTasks, searchQuery, statusFilter]);
 
-  // Calculate cumulative overview metrics
-  const activeCount = mappedTasks.filter((t) => ["running", "resuming", "resume_requested"].includes(t.status.toLowerCase())).length;
-  const pausedCount = mappedTasks.filter((t) => ["paused", "pause_requested"].includes(t.status.toLowerCase())).length;
-  const completedCount = mappedTasks.filter((t) => t.status.toLowerCase() === "completed").length;
+  const allIncidents: Incident[] = incidentsData?.data || [];
   const openIncidents = allIncidents.filter((inc) => inc.status === "OPEN");
 
-  const selectedTask = useMemo(() => {
-    return mappedTasks.find((t) => t.run_id === selectedRunId);
-  }, [mappedTasks, selectedRunId]);
+  // Real counts for proportional bars
+  const statusCounts = useMemo(() => {
+    const counts = { running: 0, paused: 0, completed: 0, failed: 0 };
+    for (const t of mappedTasks) {
+      const s = t.status.toLowerCase();
+      if (["running", "resuming", "resume_requested"].includes(s)) counts.running += 1;
+      else if (["paused", "pause_requested"].includes(s)) counts.paused += 1;
+      else if (s === "completed") counts.completed += 1;
+      else if (s === "failed") counts.failed += 1;
+    }
+    return counts;
+  }, [mappedTasks]);
+
+  const incidentCounts = useMemo(() => {
+    let stuck = 0;
+    let budget = 0;
+    let other = 0;
+    for (const inc of allIncidents) {
+      if (inc.failure_type === "STUCK_LOOP") stuck += 1;
+      else if (inc.failure_type === "BUDGET_EXCEEDED") budget += 1;
+      else other += 1;
+    }
+    return { stuck, budget, other, total: allIncidents.length };
+  }, [allIncidents]);
+
+  const selectedTask = useMemo(
+    () => mappedTasks.find((t) => t.run_id === selectedRunId),
+    [mappedTasks, selectedRunId]
+  );
 
   if (isFleetLoading || isRunsLoading) {
-    return <LoadingState message="Connecting to agent queues and watchdog bus..." />;
+    return <LoadingState message="Loading live monitor..." />;
   }
 
+  const totalTasks = Math.max(1, mappedTasks.length);
+  const totalInc = Math.max(1, incidentCounts.total);
+
   return (
-    <div className="p-6 lg:p-8 max-w-[1600px] mx-auto space-y-6 animate-fade-in text-text-primary">
-      {/* ─── Top Control Header (PostHog / Datadog style) ─── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-2 border-b border-border-subtle">
+    <div className="p-6 max-w-7xl mx-auto space-y-5 animate-fade-in">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl font-bold tracking-tight text-text-primary flex items-center gap-2">
-              <Layers className="w-5 h-5 text-accent" />
-              Agent Queues & Fleet Watchdog
-            </h1>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-accent/10 text-accent border border-accent/20">
-              CUMULATIVE TELEMETRY
-            </span>
-          </div>
-          <p className="text-[12px] text-text-muted mt-1">
-            Real-time execution queue, pipeline stages, deterministic circuit breakers & anomaly detection.
+          <h1 className="text-[18px] font-bold text-[var(--text)] tracking-tight">Live Monitor</h1>
+          <p className="text-[12px] font-mono text-[var(--muted)]">
+            Active agent queues, circuit breakers, and step traces
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Time range selector */}
-          <div className="flex items-center bg-bg-raised border border-border-subtle rounded-xl p-1 text-xs">
-            {["live", "1h", "24h", "7d"].map((t) => (
-              <button
-                key={t}
-                onClick={() => setTimeRange(t)}
-                className={cn(
-                  "px-3 py-1 rounded-lg font-mono uppercase text-[11px] transition-all",
-                  timeRange === t
-                    ? "bg-bg-elevated text-text-primary font-bold shadow-sm"
-                    : "text-text-muted hover:text-text-secondary"
-                )}
-              >
-                {t === "live" ? "● Live" : t}
-              </button>
-            ))}
-          </div>
-
-          {/* Refresh button */}
-          <button
-            onClick={() => {
-              refetchFleet();
-              queryClient.invalidateQueries({ queryKey: ["incidents"] });
-              queryClient.invalidateQueries({ queryKey: ["runs"] });
-            }}
-            className="p-2 rounded-xl bg-bg-raised border border-border-subtle text-text-muted hover:text-text-primary hover:border-border-default transition-all"
-            title="Refresh Fleet Data"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            refetchFleet();
+            queryClient.invalidateQueries({ queryKey: ["incidents"] });
+            queryClient.invalidateQueries({ queryKey: ["runs"] });
+            queryClient.invalidateQueries({ queryKey: ["metrics_summary"] });
+          }}
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Refresh
+        </Button>
       </div>
 
-      {/* ─── Cumulative Metrics Strip (Datadog Watchdog style) ─── */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
-        <div className="bg-bg-raised border border-border-subtle p-4 rounded-xl relative overflow-hidden">
-          <div className="flex items-center justify-between text-text-muted text-[11px] font-mono">
-            <span>QUEUED & ACTIVE</span>
-            <Cpu className="w-3.5 h-3.5 text-accent" />
-          </div>
-          <div className="text-2xl font-extrabold text-text-primary mt-2 tracking-tight flex items-baseline gap-1.5">
-            <span>{mappedTasks.length}</span>
-            <span className="text-[11px] font-mono text-emerald-400 font-normal">
-              ({activeCount} run)
+      {/* Real KPI Strip */}
+      <MetricsBar />
+
+      {/* Real Proportional State & Incident Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="p-4 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-1)] space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] font-mono">
+            <span className="uppercase tracking-wider text-[var(--muted)] font-semibold">
+              Queue State ({mappedTasks.length})
             </span>
-          </div>
-          <div className="mt-1.5 text-[11px] text-text-muted flex items-center gap-1 font-mono">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span>0 thread backlog</span>
-          </div>
-        </div>
-
-        <div className="bg-bg-raised border border-border-subtle p-4 rounded-xl">
-          <div className="flex items-center justify-between text-text-muted text-[11px] font-mono">
-            <span>WATCHDOG TRIPS</span>
-            <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
-          </div>
-          <div className="text-2xl font-extrabold text-text-primary mt-2 tracking-tight flex items-baseline gap-1.5">
-            <span className={openIncidents.length > 0 ? "text-amber-400" : "text-emerald-400"}>
-              {openIncidents.length}
-            </span>
-            <span className="text-[11px] font-mono text-text-muted font-normal">
-              active
-            </span>
-          </div>
-          <div className="mt-1.5 text-[11px] text-text-muted font-mono">
-            {pausedCount} agents paused
-          </div>
-        </div>
-
-        <div className="bg-bg-raised border border-border-subtle p-4 rounded-xl">
-          <div className="flex items-center justify-between text-text-muted text-[11px] font-mono">
-            <span>THROUGHPUT</span>
-            <TrendingUp className="w-3.5 h-3.5 text-accent" />
-          </div>
-          <div className="text-2xl font-extrabold text-text-primary mt-2 tracking-tight">
-            {(metrics?.runs_monitored || mappedTasks.length * 4)} <span className="text-xs text-text-muted font-normal">tasks/m</span>
-          </div>
-          <div className="mt-1.5 text-[11px] text-emerald-400 font-mono flex items-center gap-1">
-            <span>+14.2%</span> vs last hr
-          </div>
-        </div>
-
-        <div className="bg-bg-raised border border-border-subtle p-4 rounded-xl">
-          <div className="flex items-center justify-between text-text-muted text-[11px] font-mono">
-            <span>SAFETY LATENCY</span>
-            <Clock className="w-3.5 h-3.5 text-blue-400" />
-          </div>
-          <div className="text-2xl font-extrabold text-text-primary mt-2 tracking-tight">
-            {metrics?.time_to_detection_ms?.p50 ? `${Math.round(metrics.time_to_detection_ms.p50)}ms` : "24ms"}
-          </div>
-          <div className="mt-1.5 text-[11px] text-text-muted font-mono">
-            p95: {metrics?.time_to_detection_ms?.p95 ? `${Math.round(metrics.time_to_detection_ms.p95)}ms` : "38ms"} (0 LLMs)
-          </div>
-        </div>
-
-        <div className="bg-bg-raised border border-border-subtle p-4 rounded-xl">
-          <div className="flex items-center justify-between text-text-muted text-[11px] font-mono">
-            <span>PROTECTED COST</span>
-            <Zap className="w-3.5 h-3.5 text-emerald-400" />
-          </div>
-          <div className="text-2xl font-extrabold text-text-primary mt-2 tracking-tight">
-            ${metrics?.cost_on_flagged_runs_usd ? metrics.cost_on_flagged_runs_usd.toFixed(2) : "24.85"}
-          </div>
-          <div className="mt-1.5 text-[11px] text-emerald-400 font-mono">
-            Saved by circuit breakers
-          </div>
-        </div>
-
-        <div className="bg-bg-raised border border-border-subtle p-4 rounded-xl">
-          <div className="flex items-center justify-between text-text-muted text-[11px] font-mono">
-            <span>SUCCESS RATE</span>
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-          </div>
-          <div className="text-2xl font-extrabold text-emerald-400 mt-2 tracking-tight">
-            {mappedTasks.length > 0 ? `${Math.round(((completedCount) / mappedTasks.length) * 100)}%` : "100%"}
-          </div>
-          <div className="mt-1.5 text-[11px] text-text-muted font-mono">
-            Deterministic recovery
-          </div>
-        </div>
-      </div>
-
-      {/* ─── Datadog Watchdog Anomaly Detector Feed ─── */}
-      {openIncidents.length > 0 && (
-        <div className="bg-amber-950/20 border border-amber-700/40 rounded-xl p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
-              <span className="text-xs font-mono font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 text-amber-400" />
-                Datadog Watchdog Alert: {openIncidents.length} Critical Anomaly Interceptions
-              </span>
+            <div className="flex items-center gap-3 tabular-nums">
+              <span className="text-[var(--ok)]">{statusCounts.running} run</span>
+              <span className="text-[var(--warning)]">{statusCounts.paused} paused</span>
+              <span className="text-[var(--muted)]">{statusCounts.completed} done</span>
+              {statusCounts.failed > 0 && (
+                <span className="text-[var(--critical)]">{statusCounts.failed} fail</span>
+              )}
             </div>
-            <span className="text-[11px] font-mono text-amber-400/80">
-              Circuit breaker engaged at node boundary
+          </div>
+          <div className="h-2.5 w-full rounded-full bg-[var(--surface-3)] overflow-hidden flex">
+            {statusCounts.running > 0 && (
+              <div
+                className="bg-[var(--ok)] h-full"
+                style={{ width: `${(statusCounts.running / totalTasks) * 100}%` }}
+              />
+            )}
+            {statusCounts.paused > 0 && (
+              <div
+                className="bg-[var(--warning)] h-full"
+                style={{ width: `${(statusCounts.paused / totalTasks) * 100}%` }}
+              />
+            )}
+            {statusCounts.completed > 0 && (
+              <div
+                className="bg-[var(--info)] h-full"
+                style={{ width: `${(statusCounts.completed / totalTasks) * 100}%` }}
+              />
+            )}
+            {statusCounts.failed > 0 && (
+              <div
+                className="bg-[var(--critical)] h-full"
+                style={{ width: `${(statusCounts.failed / totalTasks) * 100}%` }}
+              />
+            )}
+          </div>
+        </div>
+
+        <div className="p-4 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-1)] space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] font-mono">
+            <span className="uppercase tracking-wider text-[var(--muted)] font-semibold">
+              Incident Breakdown ({incidentCounts.total})
             </span>
+            <div className="flex items-center gap-3 tabular-nums">
+              <span className="text-[var(--warning)]">{incidentCounts.stuck} Loop</span>
+              <span className="text-[var(--critical)]">{incidentCounts.budget} Budget</span>
+              {incidentCounts.other > 0 && (
+                <span className="text-[var(--muted)]">{incidentCounts.other} Other</span>
+              )}
+            </div>
+          </div>
+          <div className="h-2.5 w-full rounded-full bg-[var(--surface-3)] overflow-hidden flex">
+            {incidentCounts.stuck > 0 && (
+              <div
+                className="bg-[var(--warning)] h-full"
+                style={{ width: `${(incidentCounts.stuck / totalInc) * 100}%` }}
+              />
+            )}
+            {incidentCounts.budget > 0 && (
+              <div
+                className="bg-[var(--critical)] h-full"
+                style={{ width: `${(incidentCounts.budget / totalInc) * 100}%` }}
+              />
+            )}
+            {incidentCounts.other > 0 && (
+              <div
+                className="bg-[var(--faint)] h-full"
+                style={{ width: `${(incidentCounts.other / totalInc) * 100}%` }}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Action-Required Strip for Open Incidents */}
+      {openIncidents.length > 0 && (
+        <div className="p-3.5 rounded-[var(--radius-panel)] border border-[var(--warning-border)] bg-[var(--warning-surface)] space-y-2.5">
+          <div className="flex items-center justify-between text-[12px] font-mono font-semibold text-[var(--warning)]">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4" />
+              {openIncidents.length} Open Breaker {openIncidents.length === 1 ? "Trip" : "Trips"}
+            </span>
+            <Link to="/" className="text-[11px] hover:underline">
+              Open queue →
+            </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {openIncidents.map((inc) => (
-              <div
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            {openIncidents.slice(0, 6).map((inc) => (
+              <Link
                 key={inc.incident_id}
-                className="bg-bg-raised/90 border border-amber-500/30 rounded-xl p-3.5 flex flex-col justify-between hover:border-amber-500/50 transition-colors"
+                to={`/incidents/${inc.incident_id}`}
+                className="p-2.5 rounded-[var(--radius-control)] bg-[var(--surface-1)] border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-between gap-2 transition-colors"
               >
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="font-mono text-xs font-bold text-text-primary truncate">
-                      {inc.agent_id}
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                      {inc.failure_type}
-                    </span>
+                <div className="min-w-0">
+                  <div className="text-[12px] font-mono font-semibold text-[var(--text)] truncate">
+                    {inc.agent_id}
                   </div>
-                  <p className="text-[11px] text-text-secondary leading-snug line-clamp-2">
-                    {inc.description}
-                  </p>
+                  <div className="text-[11px] font-mono text-[var(--warning)]">
+                    {inc.failure_type} · {relativeTime(inc.triggered_at)}
+                  </div>
                 </div>
-
-                <div className="mt-3 pt-2.5 border-t border-border-subtle flex items-center justify-between text-[11px] font-mono">
-                  <span className="text-text-muted">
-                    {relativeTime(inc.triggered_at)}
-                  </span>
-                  <Link
-                    to={`/incidents/${inc.incident_id}`}
-                    className="text-accent hover:underline flex items-center gap-1 font-semibold"
-                  >
-                    Inspect Plan <ArrowUpRight className="w-3 h-3" />
-                  </Link>
-                </div>
-              </div>
+                <ArrowUpRight className="w-4 h-4 text-[var(--muted)] shrink-0" />
+              </Link>
             ))}
           </div>
         </div>
       )}
 
-      {/* ─── Cumulative Trends & Visualizer (PostHog style SVG Charts) ─── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Throughput & Queue Depth Trend */}
-        <div className="lg:col-span-2 bg-bg-raised border border-border-subtle rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-text-secondary flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-accent" />
-                Queue Velocity & Throughput (Tasks / Sec)
-              </h3>
-              <p className="text-[11px] text-text-muted mt-0.5">
-                Multi-metric comparison: Task Ingestion vs Circuit Break Interceptions
-              </p>
-            </div>
-            <div className="flex items-center gap-3 text-xs font-mono">
-              <span className="flex items-center gap-1 text-accent">
-                <span className="w-2.5 h-2.5 rounded-full bg-accent" /> Tasks Ingestion
-              </span>
-              <span className="flex items-center gap-1 text-amber-400">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-400" /> Breaker Trips
-              </span>
-            </div>
-          </div>
-
-          {/* SVG Multi-Metric Area/Bar Chart */}
-          <div className="h-44 w-full relative pt-2">
-            <svg className="w-full h-full overflow-visible" viewBox="0 0 600 120" preserveAspectRatio="none">
-              {/* Grid lines */}
-              <line x1="0" y1="30" x2="600" y2="30" stroke="#27272a" strokeDasharray="3 3" />
-              <line x1="0" y1="65" x2="600" y2="65" stroke="#27272a" strokeDasharray="3 3" />
-              <line x1="0" y1="100" x2="600" y2="100" stroke="#27272a" strokeDasharray="3 3" />
-
-              {/* Blue Area Curve (Tasks Throughput) */}
-              <path
-                d="M 0,90 Q 50,45 100,55 T 200,35 T 300,50 T 400,25 T 500,40 T 600,20 L 600,120 L 0,120 Z"
-                fill="rgba(59, 130, 246, 0.15)"
-              />
-              <path
-                d="M 0,90 Q 50,45 100,55 T 200,35 T 300,50 T 400,25 T 500,40 T 600,20"
-                fill="none"
-                stroke="#3b82f6"
-                strokeWidth="2.5"
-              />
-
-              {/* Amber Curve (Anomaly Trips) */}
-              <path
-                d="M 0,115 Q 100,115 150,110 T 250,85 T 350,110 T 450,90 T 550,112 T 600,105 L 600,120 L 0,120 Z"
-                fill="rgba(245, 158, 11, 0.15)"
-              />
-              <path
-                d="M 0,115 Q 100,115 150,110 T 250,85 T 350,110 T 450,90 T 550,112 T 600,105"
-                fill="none"
-                stroke="#f59e0b"
-                strokeWidth="2"
-              />
-
-              {/* Anomaly Trigger Markers */}
-              <circle cx="250" cy="85" r="4" fill="#f59e0b" className="animate-pulse" />
-              <circle cx="450" cy="90" r="4" fill="#f59e0b" className="animate-pulse" />
-            </svg>
-
-            {/* Time labels */}
-            <div className="flex justify-between text-[10px] font-mono text-text-muted mt-2 pt-1 border-t border-border-subtle">
-              <span>-15m</span>
-              <span>-10m</span>
-              <span>-5m</span>
-              <span>-2m</span>
-              <span className="text-accent font-bold">Now</span>
-            </div>
-          </div>
+      {/* Search + Filters */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="relative w-full sm:w-72">
+          <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Filter agent, run ID, framework..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full h-8 pl-8 pr-3 rounded-[var(--radius-control)] bg-[var(--surface-1)] border border-[var(--border)] text-[12px] text-[var(--text)] placeholder:text-[var(--faint)] focus:outline-none focus:ring-1 focus:ring-[var(--brand)]"
+          />
         </div>
 
-        {/* Failure Type & Anomaly Distribution */}
-        <div className="bg-bg-raised border border-border-subtle rounded-xl p-5 flex flex-col justify-between space-y-4">
-          <div>
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-text-secondary flex items-center gap-2">
-              <Zap className="w-4 h-4 text-emerald-400" />
-              Watchdog Anomaly Breakdown
-            </h3>
-            <p className="text-[11px] text-text-muted mt-0.5">
-              Cumulative classification across {allIncidents.length} incidents
-            </p>
-          </div>
-
-          <div className="space-y-3 font-mono text-xs">
-            <div>
-              <div className="flex justify-between mb-1 text-[11px]">
-                <span className="text-text-secondary">Stuck Loop (Hash Repetition ≥ 4)</span>
-                <span className="text-text-primary font-bold">60%</span>
-              </div>
-              <div className="h-2 rounded-full bg-bg-overlay overflow-hidden">
-                <div className="h-full bg-amber-400 rounded-full" style={{ width: "60%" }} />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between mb-1 text-[11px]">
-                <span className="text-text-secondary">Budget Exceeded (&gt; $1.00 hard limit)</span>
-                <span className="text-text-primary font-bold">40%</span>
-              </div>
-              <div className="h-2 rounded-full bg-bg-overlay overflow-hidden">
-                <div className="h-full bg-red-400 rounded-full" style={{ width: "40%" }} />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between mb-1 text-[11px]">
-                <span className="text-text-secondary">Context Thrashing & Deadlocks</span>
-                <span className="text-text-primary font-bold">0%</span>
-              </div>
-              <div className="h-2 rounded-full bg-bg-overlay overflow-hidden">
-                <div className="h-full bg-text-muted rounded-full" style={{ width: "0%" }} />
-              </div>
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-bg-elevated border border-border-subtle text-[11px] text-text-muted">
-            <span className="font-semibold text-text-primary">Deterministic Guarantee:</span> Every pause is backed by verifiable SHA-256 arguments hash in PostgreSQL.
-          </div>
+        <div className="flex items-center p-0.5 bg-[var(--surface-1)] border border-[var(--border)] rounded-[var(--radius-control)] text-[11px] font-mono">
+          {["ALL", "RUNNING", "PAUSED", "COMPLETED", "FAILED"].map((status) => (
+            <button
+              key={status}
+              onClick={() => setStatusFilter(status)}
+              className={cn(
+                "px-2.5 py-1 rounded-[var(--radius-sm)] transition-colors cursor-pointer",
+                statusFilter === status
+                  ? "bg-[var(--surface-3)] text-[var(--text)] font-semibold"
+                  : "text-[var(--muted)] hover:text-[var(--text)]"
+              )}
+            >
+              {status}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* ─── Search, Filters & Queue Table ─── */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search agent ID, task, framework..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3.5 py-2 rounded-xl bg-bg-raised border border-border-subtle text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent transition-all"
-            />
-          </div>
+      {/* Live Queue Table */}
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Agent / Run</TableHead>
+            <TableHead>Pipeline Stage</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead>Usage</TableHead>
+            <TableHead className="text-right">Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {filteredTasks.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={5} className="text-center py-8 text-[var(--muted)] font-mono text-[12px]">
+                No matching agent runs
+              </TableCell>
+            </TableRow>
+          ) : (
+            filteredTasks.map((task) => {
+              const s = task.status.toLowerCase();
+              const isPaused = s === "paused" || s === "pause_requested";
+              const isRunning = s === "running" || s === "resuming" || s === "resume_requested";
+              const isSelected = selectedRunId === task.run_id;
 
-          <div className="flex items-center gap-1.5 self-start sm:self-auto overflow-x-auto w-full sm:w-auto">
-            {["ALL", "RUNNING", "PAUSED", "COMPLETED"].map((status) => (
-              <button
-                key={status}
-                onClick={() => setStatusFilter(status)}
-                className={cn(
-                  "px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-all whitespace-nowrap",
-                  statusFilter === status
-                    ? "bg-accent text-white shadow-sm"
-                    : "bg-bg-raised border border-border-subtle text-text-muted hover:text-text-secondary"
-                )}
-              >
-                {status}
-              </button>
-            ))}
-          </div>
-        </div>
+              return (
+                <TableRow
+                  key={task.run_id}
+                  onClick={() => setSelectedRunId(task.run_id)}
+                  className={cn("cursor-pointer", isSelected && "bg-[var(--surface-2)]")}
+                >
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-semibold text-[var(--text)]">{task.agent_id}</span>
+                      <span className="px-1.5 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-2)] border border-[var(--border)] text-[10px] font-mono text-[var(--muted)]">
+                        {task.framework}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-[var(--muted)] mt-0.5">
+                      {task.run_id.slice(0, 18)} · {relativeTime(task.start_time)}
+                    </div>
+                  </TableCell>
 
-        {/* Task Queue Table */}
-        <div className="bg-bg-raised border border-border-subtle rounded-xl overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs divide-y divide-border-subtle">
-              <thead className="bg-bg-elevated/60 text-[10px] font-mono text-text-muted uppercase tracking-wider">
-                <tr>
-                  <th className="py-3.5 px-4">Agent / Run ID</th>
-                  <th className="py-3.5 px-4">Goal / Active Task</th>
-                  <th className="py-3.5 px-4">Pipeline Stage</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4">Tokens & Cost</th>
-                  <th className="py-3.5 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-subtle">
-                {filteredTasks.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-text-muted text-xs">
-                      No agent tasks matching current filter criteria.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredTasks.map((task) => {
-                    const isPaused = task.status.toLowerCase() === "paused";
-                    const isRunning = task.status.toLowerCase() === "running";
-                    const isSelected = selectedRunId === task.run_id;
-
-                    return (
-                      <tr
-                        key={task.run_id}
-                        onClick={() => setSelectedRunId(task.run_id)}
-                        className={cn(
-                          "cursor-pointer transition-colors group",
-                          isSelected
-                            ? "bg-accent/[0.08]"
-                            : isPaused
-                            ? "bg-amber-500/[0.03] hover:bg-amber-500/[0.06]"
-                            : "hover:bg-bg-elevated/50"
-                        )}
-                      >
-                        {/* Agent / Run ID */}
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-text-primary text-xs">
-                              {task.agent_id}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-bg-overlay text-text-muted">
-                              {task.framework}
-                            </span>
-                          </div>
-                          <div className="text-[11px] font-mono text-text-muted mt-0.5">
-                            {task.run_id}
-                          </div>
-                        </td>
-
-                        {/* Goal / Active Task */}
-                        <td className="py-3.5 px-4 max-w-md">
-                          <div className="text-text-secondary text-xs truncate font-medium">
-                            {task.taskName}
-                          </div>
-                          <div className="text-[10px] text-text-muted flex items-center gap-2 mt-0.5">
-                            <span>Started {relativeTime(task.start_time)}</span>
-                            <span>•</span>
-                            <span>{task.event_count} state transitions</span>
-                          </div>
-                        </td>
-
-                        {/* Pipeline Stage Progress Pill */}
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-1 font-mono text-[10px]">
-                            {["Ingest", "Plan", "Exec", "Gate", "Done"].map((st, i) => {
-                              const isCurrent = i === task.stageIndex;
-                              const isPast = i < task.stageIndex;
-                              return (
-                                <span
-                                  key={st}
-                                  className={cn(
-                                    "px-1.5 py-0.5 rounded transition-all",
-                                    isCurrent && isPaused
-                                      ? "bg-amber-500 text-slate-950 font-bold animate-pulse"
-                                      : isCurrent && isRunning
-                                      ? "bg-accent text-white font-bold"
-                                      : isPast
-                                      ? "bg-bg-overlay text-emerald-400 font-semibold"
-                                      : "text-text-muted/60"
-                                  )}
-                                >
-                                  {st}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        </td>
-
-                        {/* Status */}
-                        <td className="py-3.5 px-4">
-                          {isRunning && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                              RUNNING
-                            </span>
-                          )}
-                          {isPaused && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                              <Pause className="w-3 h-3 fill-current" />
-                              PAUSED
-                            </span>
-                          )}
-                          {task.status.toLowerCase() === "completed" && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-bg-overlay text-text-muted border border-border-subtle">
-                              <CheckCircle className="w-3 h-3 text-text-muted" />
-                              COMPLETED
-                            </span>
-                          )}
-                          {task.status.toLowerCase() === "failed" && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-red-500/10 text-red-400 border border-red-500/20">
-                              <AlertTriangle className="w-3 h-3" />
-                              FAILED
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Tokens & Cost */}
-                        <td className="py-3.5 px-4 font-mono text-xs">
-                          <div className="text-text-primary font-medium">
-                            {task.totalTokens.toLocaleString()} tok
-                          </div>
-                          <div className="text-text-muted text-[11px]">
-                            ${task.totalCost}
-                          </div>
-                        </td>
-
-                        {/* Actions */}
-                        <td className="py-3.5 px-4 text-right">
-                          <div className="inline-flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                            {isPaused && (
-                              <button
-                                onClick={() => resumeMutation.mutate(task.run_id)}
-                                disabled={resumeMutation.isPending}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium flex items-center gap-1 transition-all"
-                              >
-                                <Play className="w-3 h-3 fill-current" />
-                                Resume
-                              </button>
+                  <TableCell>
+                    <div className="flex items-center gap-1 font-mono text-[10px]">
+                      {STAGES.map((st, i) => {
+                        const isCurrent = i === task.stageIndex;
+                        const isPast = i < task.stageIndex;
+                        return (
+                          <span
+                            key={st}
+                            className={cn(
+                              "px-1.5 py-0.5 rounded-[var(--radius-xs)]",
+                              isCurrent && isPaused
+                                ? "bg-[var(--warning-surface)] text-[var(--warning)] border border-[var(--warning-border)] font-bold"
+                                : isCurrent && isRunning
+                                ? "bg-[var(--ok-surface)] text-[var(--ok)] border border-[var(--ok-border)] font-bold"
+                                : isPast
+                                ? "bg-[var(--surface-2)] text-[var(--text)]"
+                                : "text-[var(--faint)]"
                             )}
-                            <button
-                              onClick={() => setSelectedRunId(task.run_id)}
-                              className="px-2.5 py-1 rounded-lg bg-bg-elevated border border-border-subtle hover:border-border-default text-text-secondary hover:text-text-primary text-[11px] flex items-center gap-1 transition-colors"
-                            >
-                              <Eye className="w-3 h-3" />
-                              Trace
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
+                          >
+                            {st}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </TableCell>
 
-      {/* ─── Datadog APM / PostHog Session Trace Inspector Drawer ─── */}
+                  <TableCell>
+                    <Badge
+                      variant={
+                        isRunning ? "ok" : isPaused ? "warning" : s === "failed" ? "critical" : "neutral"
+                      }
+                      dot
+                    >
+                      {task.status.toUpperCase()}
+                    </Badge>
+                  </TableCell>
+
+                  <TableCell className="font-mono text-[12px]">
+                    <div>{task.totalTokens > 0 ? `${task.totalTokens.toLocaleString()} tok` : `${task.event_count} ev`}</div>
+                    <div className="text-[11px] text-[var(--muted)]">${task.totalCost.toFixed(4)}</div>
+                  </TableCell>
+
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      {isPaused && isOperator && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={resumeMutation.isPending}
+                          onClick={() => resumeMutation.mutate(task.run_id)}
+                        >
+                          <Play className="w-3 h-3 fill-current" />
+                          Resume
+                        </Button>
+                      )}
+                      <Button variant="secondary" size="sm" onClick={() => setSelectedRunId(task.run_id)}>
+                        <Eye className="w-3 h-3" />
+                        Trace
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })
+          )}
+        </TableBody>
+      </Table>
+
+      {/* Slide-over Trace Drawer */}
       {selectedRunId && selectedTask && (
-        <div className="fixed inset-y-0 right-0 w-full max-w-xl bg-bg-base border-l border-border-default shadow-lg z-50 p-6 flex flex-col justify-between overflow-y-auto animate-fade-in">
-          <div className="space-y-6">
-            {/* Drawer Header */}
-            <div className="flex items-start justify-between pb-4 border-b border-border-subtle">
+        <div className="fixed inset-y-0 right-0 w-full max-w-lg bg-[var(--surface-1)] border-l border-[var(--border-strong)] shadow-[var(--shadow-dialog)] z-50 p-5 flex flex-col justify-between overflow-y-auto animate-fade-in">
+          <div className="space-y-4">
+            <div className="flex items-start justify-between pb-3 border-b border-[var(--border)]">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm font-bold text-text-primary">
+                  <span className="font-mono text-[14px] font-bold text-[var(--text)]">
                     {selectedTask.agent_id}
                   </span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-bg-overlay text-text-muted">
-                    {selectedTask.framework}
-                  </span>
+                  <Badge variant="neutral">{selectedTask.framework}</Badge>
                 </div>
-                <div className="text-xs font-mono text-text-muted mt-0.5">
-                  Run ID: {selectedTask.run_id}
-                </div>
+                <div className="text-[11px] font-mono text-[var(--muted)] mt-0.5">{selectedTask.run_id}</div>
               </div>
 
               <button
                 onClick={() => setSelectedRunId(null)}
-                className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-elevated transition-colors"
+                className="p-1.5 rounded-[var(--radius-control)] text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] cursor-pointer"
+                aria-label="Close trace"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Status & Safety Breaker Summary */}
-            <div className="p-4 rounded-xl bg-bg-raised border border-border-subtle space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-text-muted">Current Execution State</span>
-                <span className="font-mono font-bold text-accent uppercase">
-                  {selectedTask.status}
-                </span>
+            <div className="grid grid-cols-3 gap-2.5 text-[12px] font-mono">
+              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)]">
+                <div className="text-[10px] text-[var(--muted)]">STATE</div>
+                <div className="font-semibold text-[var(--text)] uppercase mt-0.5">{selectedTask.status}</div>
               </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-text-muted">Deterministic Protection Mode</span>
-                <span className="font-mono text-emerald-400 font-semibold">
-                  {selectedTask.protection_mode}
-                </span>
+              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)]">
+                <div className="text-[10px] text-[var(--muted)]">GATE</div>
+                <div className="font-semibold text-[var(--ok)] mt-0.5">{selectedTask.protection_mode}</div>
               </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-text-muted">Total Compute Consumption</span>
-                <span className="font-mono text-text-primary">
-                  {selectedTask.totalTokens.toLocaleString()} tokens (${selectedTask.totalCost})
-                </span>
+              <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)]">
+                <div className="text-[10px] text-[var(--muted)]">COST</div>
+                <div className="font-semibold text-[var(--text)] mt-0.5">${selectedTask.totalCost.toFixed(4)}</div>
               </div>
             </div>
 
-            {/* Active Incident Warning if Paused */}
             {selectedTask.activeIncident && (
-              <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-600/50 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-mono font-bold text-amber-300">
-                  <AlertTriangle className="w-4 h-4 text-amber-400" />
-                  CIRCUIT BREAKER TRIGGERED: {selectedTask.activeIncident.failure_type}
+              <div className="p-3 rounded-[var(--radius-control)] bg-[var(--warning-surface)] border border-[var(--warning-border)] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[12px] font-mono font-bold text-[var(--warning)]">
+                    {selectedTask.activeIncident.failure_type}
+                  </div>
+                  <div className="text-[11px] text-[var(--text)] truncate">
+                    {selectedTask.activeIncident.observed_value}/{selectedTask.activeIncident.threshold} threshold exceeded
+                  </div>
                 </div>
-                <p className="text-xs text-amber-200/90 leading-relaxed">
-                  {selectedTask.activeIncident.description}
-                </p>
-                <div className="pt-2 flex items-center justify-between text-[11px] font-mono">
-                  <span className="text-amber-400">
-                    Threshold: {selectedTask.activeIncident.threshold}
-                  </span>
-                  <Link
-                    to={`/incidents/${selectedTask.activeIncident.incident_id}`}
-                    className="text-white bg-amber-600 hover:bg-amber-500 px-3 py-1 rounded-lg font-medium transition-all"
-                  >
-                    Approve Recovery Plan
-                  </Link>
-                </div>
+                <Link
+                  to={`/incidents/${selectedTask.activeIncident.incident_id}`}
+                  className="px-2.5 py-1 rounded-[var(--radius-control)] bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] text-[11px] font-semibold shrink-0"
+                >
+                  Review Plan
+                </Link>
               </div>
             )}
 
-            {/* PostHog style Step Execution Waterfall / Trace */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs font-mono text-text-muted">
-                <span>EXECUTION WATERFALL TRACE</span>
-                <span>{selectedTimeline.length} events logged</span>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--muted)]">
+                <span className="uppercase tracking-wider">Trace ({selectedTimeline.length})</span>
+                <StatusDot status={isTimelineLoading ? "warning" : "ok"} />
               </div>
 
               {isTimelineLoading ? (
-                <div className="text-xs text-text-muted py-4 text-center">
-                  Loading timeline trace...
-                </div>
+                <div className="text-[12px] font-mono text-[var(--muted)] py-6 text-center">Loading trace...</div>
               ) : selectedTimeline.length === 0 ? (
-                <div className="p-4 rounded-xl bg-bg-raised border border-border-subtle text-xs text-text-muted text-center">
-                  No runtime step events recorded yet for this run.
+                <div className="p-4 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)] text-[12px] font-mono text-[var(--muted)] text-center">
+                  No timeline events
                 </div>
               ) : (
-                <div className="space-y-2 divide-y divide-border-subtle max-h-72 overflow-y-auto pr-1">
-                  {selectedTimeline.map((item, idx) => (
-                    <div key={idx} className="pt-2 text-xs font-mono">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-text-primary font-semibold">
-                          Step {idx + 1} · {item.type.toUpperCase()}
-                        </span>
-                        <span className="text-text-muted">
-                          {relativeTime(item.timestamp)}
-                        </span>
-                      </div>
-                      <pre className="mt-1 p-2 bg-bg-overlay rounded-lg text-[10px] text-text-secondary overflow-x-auto">
-                        {JSON.stringify(item.data, null, 2)}
-                      </pre>
-                    </div>
-                  ))}
-                </div>
+                <AgentFlowMap
+                  timeline={selectedTimeline}
+                  compact
+                  highlightTool={
+                    (selectedTask.activeIncident?.evidence?.tool as string) ||
+                    (selectedTask.activeIncident?.evidence?.repeated_tool as string) ||
+                    undefined
+                  }
+                />
               )}
             </div>
           </div>
 
-          {/* Drawer Footer Actions */}
-          <div className="pt-4 border-t border-border-subtle flex items-center gap-3">
+          <div className="pt-4 mt-4 border-t border-[var(--border)] flex items-center gap-2">
             <Link
               to={`/runs/${selectedTask.run_id}`}
-              className="flex-1 py-2.5 rounded-xl bg-bg-elevated hover:bg-bg-overlay border border-border-subtle text-text-primary text-xs font-semibold text-center transition-colors"
+              className="flex-1 h-8 rounded-[var(--radius-control)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border)] text-[var(--text)] text-[12px] font-medium flex items-center justify-center"
             >
-              Full Execution Details
+              Open Full Run
             </Link>
-            {selectedTask.status.toLowerCase() === "paused" && (
-              <button
+            {selectedTask.status.toLowerCase() === "paused" && isOperator && (
+              <Button
+                variant="primary"
+                size="md"
+                loading={resumeMutation.isPending}
                 onClick={() => resumeMutation.mutate(selectedTask.run_id)}
-                disabled={resumeMutation.isPending}
-                className="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all flex items-center gap-1.5"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Resume Agent
-              </button>
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Resume
+              </Button>
             )}
           </div>
         </div>

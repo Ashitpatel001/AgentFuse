@@ -1,16 +1,9 @@
-import { useState, useEffect, createContext, useContext } from "react";
+import { useState, useEffect } from "react";
 import type { ReactNode, FormEvent } from "react";
 import { api, setApiKey, clearApiKey, type AuthUser } from "../api";
+import { AuthContext } from "../context/AuthContext";
 import { useQueryClient } from "@tanstack/react-query";
-import { PlayCircle, Loader2, Zap } from "lucide-react";
-
-interface AuthState {
-  user: AuthUser | null;
-  logout: () => void;
-}
-
-export const AuthContext = createContext<AuthState>({ user: null, logout: () => {} });
-export const useAuth = () => useContext(AuthContext);
+import { Loader2, Zap, KeyRound, Mail } from "lucide-react";
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -50,8 +43,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
       const u = await api.login(email.trim(), password);
       clearApiKey();
       await finishLogin(u);
-    } catch {
-      setErrorMsg("Invalid email or password");
+    } catch (err: unknown) {
+      const msg = err instanceof Error && err.message ? err.message : "Invalid email or password";
+      setErrorMsg(msg);
     } finally {
       setLoading(false);
     }
@@ -86,152 +80,148 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   if (checking) {
     return (
-      <div className="min-h-screen bg-bg-base flex items-center justify-center">
-        <div className="relative">
-          <div className="w-8 h-8 rounded-full border-2 border-border-default" />
-          <div className="absolute inset-0 w-8 h-8 rounded-full border-2 border-transparent border-t-accent animate-spin" />
-        </div>
+      <div className="min-h-screen bg-[var(--bg)] flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-[var(--muted)] animate-spin" />
       </div>
     );
   }
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-[var(--bg)] flex flex-col items-center justify-center p-4 relative overflow-hidden">
-        <div className="w-full max-w-[380px] relative animate-fade-in">
-          <div className="bg-[var(--surface-1)] border border-[var(--border-strong)] rounded-[var(--radius-panel)] p-8 shadow-[var(--shadow-dialog)]">
-            {/* Header */}
-            <div className="flex items-center gap-3 mb-8">
-              <div className="w-9 h-9 bg-[var(--brand)] rounded-[var(--radius-control)] flex items-center justify-center text-white font-bold">
-                <Zap className="w-5 h-5 fill-current" />
-              </div>
-              <div>
-                <div className="text-[18px] font-extrabold text-text-primary tracking-tight font-sans">
-                  Agent<span className="text-amber-500">Fuse</span>
-                </div>
-                <div className="text-[11px] text-text-muted font-medium">Control Plane & Safety Console</div>
-              </div>
+      <div className="min-h-screen bg-[var(--bg)] flex items-center justify-center p-4">
+        <div className="w-full max-w-[380px] bg-[var(--surface-1)] border border-[var(--border-strong)] rounded-[var(--radius-panel)] p-6 shadow-[var(--shadow-dialog)] space-y-5 animate-fade-in">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 bg-[var(--brand)] rounded-[var(--radius-control)] flex items-center justify-center text-white">
+              <Zap className="w-4 h-4 fill-current" />
             </div>
-
-            {mode === "password" ? (
-              <form onSubmit={handlePasswordLogin} className="space-y-4">
-                <div>
-                  <label htmlFor="email" className="block text-[12px] font-medium text-text-tertiary mb-1.5">
-                    Email
-                  </label>
-                  <input
-                    id="email"
-                    type="email"
-                    value={email}
-                    autoFocus
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-bg-base/80 border border-border-default rounded-xl px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20 transition-all"
-                    placeholder="you@company.com"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="password" className="block text-[12px] font-medium text-text-tertiary mb-1.5">
-                    Password
-                  </label>
-                  <input
-                    id="password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full bg-bg-base/80 border border-border-default rounded-xl px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20 transition-all"
-                    placeholder="••••••••"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-accent text-white font-semibold text-sm py-2.5 rounded-xl hover:bg-accent-hover active:bg-blue-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-accent/20 hover:shadow-accent/30"
-                >
-                  {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  {loading ? "Signing in..." : "Sign in"}
-                </button>
-                <div className="flex items-center justify-between text-[11px] text-text-muted font-mono pt-1">
-                  <span>Quick Admin:</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail("admin@agentfuse.com");
-                      setPassword("admin123");
-                    }}
-                    className="text-accent hover:underline hover:text-accent-hover font-semibold"
-                  >
-                    admin@agentfuse.com / admin123
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleApiKeyLogin(apiKeyInput.trim());
-                }}
-                className="space-y-4"
-              >
-                <div>
-                  <label htmlFor="apiKey" className="block text-[12px] font-medium text-text-tertiary mb-1.5">
-                    API Key
-                  </label>
-                  <input
-                    id="apiKey"
-                    type="password"
-                    value={apiKeyInput}
-                    autoFocus
-                    onChange={(e) => setApiKeyInput(e.target.value)}
-                    className="w-full bg-bg-base/80 border border-border-default rounded-xl px-3.5 py-2.5 text-sm font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20 transition-all"
-                    placeholder="af_live_..."
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-accent text-white font-semibold text-sm py-2.5 rounded-xl hover:bg-accent-hover active:bg-blue-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-accent/20"
-                >
-                  {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  {loading ? "Connecting..." : "Connect with key"}
-                </button>
-              </form>
-            )}
-
-            {errorMsg && (
-              <div className="mt-3 p-2.5 rounded-xl bg-red-500/8 border border-red-500/15">
-                <p className="text-xs font-mono text-red-400">{errorMsg}</p>
+            <div>
+              <div className="text-[16px] font-bold text-[var(--text)] tracking-tight leading-tight">
+                AgentFuse
               </div>
-            )}
-
-            <div className="mt-5 pt-5 border-t border-border-subtle">
-              <button
-                onClick={() => {
-                  setErrorMsg("");
-                  setMode(mode === "password" ? "apikey" : "password");
-                }}
-                className="text-[12px] text-text-muted hover:text-text-secondary transition-colors"
-              >
-                {mode === "password" ? "Use an API key instead" : "Sign in with email & password"}
-              </button>
+              <div className="text-[11px] font-mono text-[var(--muted)]">Admin Console</div>
             </div>
           </div>
 
-          {/* Demo link */}
-          <div className="text-center mt-6">
-            <p className="text-[11px] text-text-muted mb-2">Want to see AgentFuse in action?</p>
+          <div className="grid grid-cols-2 p-0.5 bg-[var(--surface-2)] border border-[var(--border)] rounded-[var(--radius-control)] text-[12px]">
             <button
-              onClick={() => handleApiKeyLogin("af_live_viewer_public_demo_key_12345")}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 text-accent hover:text-accent-hover text-[13px] font-medium transition-colors"
+              type="button"
+              onClick={() => {
+                setMode("password");
+                setErrorMsg("");
+              }}
+              className={`flex items-center justify-center gap-1.5 py-1.5 rounded-[var(--radius-sm)] font-medium transition-colors cursor-pointer ${
+                mode === "password"
+                  ? "bg-[var(--surface-3)] text-[var(--text)]"
+                  : "text-[var(--muted)] hover:text-[var(--text)]"
+              }`}
             >
-              <PlayCircle className="w-4 h-4" />
-              View Live Public Demo
+              <Mail className="w-3.5 h-3.5" />
+              Email
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("apikey");
+                setErrorMsg("");
+              }}
+              className={`flex items-center justify-center gap-1.5 py-1.5 rounded-[var(--radius-sm)] font-medium transition-colors cursor-pointer ${
+                mode === "apikey"
+                  ? "bg-[var(--surface-3)] text-[var(--text)]"
+                  : "text-[var(--muted)] hover:text-[var(--text)]"
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              API Key
             </button>
           </div>
+
+          {errorMsg && (
+            <div className="px-3 py-2 rounded-[var(--radius-control)] bg-[var(--critical-surface)] border border-[var(--critical-border)] text-[var(--critical)] text-[12px] font-mono">
+              {errorMsg}
+            </div>
+          )}
+
+          {mode === "password" ? (
+            <form onSubmit={handlePasswordLogin} className="space-y-3.5">
+              <div>
+                <label htmlFor="email" className="block text-[11px] font-mono text-[var(--muted)] mb-1">
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  required
+                  value={email}
+                  autoFocus
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full h-9 bg-[var(--surface-2)] border border-[var(--border)] rounded-[var(--radius-control)] px-3 text-[13px] text-[var(--text)] placeholder:text-[var(--faint)] focus:outline-none focus:ring-1 focus:ring-[var(--brand)]"
+                  placeholder="admin@company.com"
+                />
+              </div>
+              <div>
+                <label htmlFor="password" className="block text-[11px] font-mono text-[var(--muted)] mb-1">
+                  Password
+                </label>
+                <input
+                  id="password"
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full h-9 bg-[var(--surface-2)] border border-[var(--border)] rounded-[var(--radius-control)] px-3 text-[13px] text-[var(--text)] placeholder:text-[var(--faint)] focus:outline-none focus:ring-1 focus:ring-[var(--brand)]"
+                  placeholder="••••••••"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full h-9 bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] hover:bg-[var(--btn-primary-hover)] font-semibold text-[13px] rounded-[var(--radius-control)] transition-colors disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {loading ? "Signing in..." : "Sign in"}
+              </button>
+            </form>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleApiKeyLogin(apiKeyInput.trim());
+              }}
+              className="space-y-3.5"
+            >
+              <div>
+                <label htmlFor="apiKey" className="block text-[11px] font-mono text-[var(--muted)] mb-1">
+                  API Key
+                </label>
+                <input
+                  id="apiKey"
+                  type="password"
+                  required
+                  value={apiKeyInput}
+                  autoFocus
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  className="w-full h-9 bg-[var(--surface-2)] border border-[var(--border)] rounded-[var(--radius-control)] px-3 text-[13px] font-mono text-[var(--text)] placeholder:text-[var(--faint)] focus:outline-none focus:ring-1 focus:ring-[var(--brand)]"
+                  placeholder="af_live_..."
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full h-9 bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] hover:bg-[var(--btn-primary-hover)] font-semibold text-[13px] rounded-[var(--radius-control)] transition-colors disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {loading ? "Connecting..." : "Connect"}
+              </button>
+            </form>
+          )}
         </div>
       </div>
     );
   }
 
-  return <AuthContext.Provider value={{ user, logout }}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ user, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }

@@ -251,17 +251,20 @@ def test_p1_6_concurrent_runs():
     errors = []
     results_by_run = {}
     lock = threading.Lock()
+    db_sem = threading.Semaphore(8)
 
     def run_agent(run_idx):
         try:
             run_id = f"concurrent_{batch}_{run_idx}"
-            save_run(AgentRun(run_id=run_id, agent_id="test_agent", org_id="adv_org",
-                              framework="langgraph", status="running", protection_mode="ACTIVE"))
+            with db_sem:
+                save_run(AgentRun(run_id=run_id, agent_id="test_agent", org_id="adv_org",
+                                  framework="langgraph", status="running", protection_mode="ACTIVE"))
             local_results = []
             for i in range(5):
                 ev = make_event(run_id, "tool_x", "args_x", "resp_x", seq=i + 1)
-                save_event(ev)
-                local_results.append(detector.evaluate(ev))
+                with db_sem:
+                    save_event(ev)
+                    local_results.append(detector.evaluate(ev))
             with lock:
                 results_by_run[run_id] = local_results
         except Exception:

@@ -1,141 +1,102 @@
 import { useState } from "react";
 
 export default function CalculatorSection() {
-  const [agentCount, setAgentCount] = useState(8);
   const [costPerTurn, setCostPerTurn] = useState(0.06);
   const [loopsWithoutBreaker, setLoopsWithoutBreaker] = useState(65);
   const [incidentsPerMonth, setIncidentsPerMonth] = useState(12);
 
-  const loopsWithBreaker = 4;
-  const unhaltedCostPerIncident = costPerTurn * loopsWithoutBreaker;
-  const haltedCostPerIncident = costPerTurn * loopsWithBreaker;
-  const monthlyExposureUnhalted = unhaltedCostPerIncident * incidentsPerMonth;
-  const monthlyExposureHalted = haltedCostPerIncident * incidentsPerMonth;
-  const exposureDelta = monthlyExposureUnhalted - monthlyExposureHalted;
+  const unhaltedCost = costPerTurn * loopsWithoutBreaker * incidentsPerMonth;
+  const haltedCost = costPerTurn * 4 * incidentsPerMonth;
+  const saved = Math.max(0, unhaltedCost - haltedCost);
+  const pct = unhaltedCost > 0 ? Math.round((haltedCost / unhaltedCost) * 100) : 0;
 
   return (
     <section className="max-w-6xl mx-auto px-6 pt-12 border-t border-[var(--border)]">
-      <div className="max-w-3xl space-y-3 mb-8">
-        <span className="font-mono text-[12px] font-bold text-[var(--brand)] uppercase tracking-wider block">
-          04
-        </span>
-        <h2 className="text-2xl font-bold tracking-tight text-[var(--text)]">
-          Know what a runaway costs
-        </h2>
-        <p className="text-[14px] text-[var(--muted)] leading-relaxed">
-          Financial exposure calculation based on empirical agent repeat scenarios. Adjust parameters
-          to model your fleet exposure.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
+        <div>
+          <span className="font-mono text-[11px] font-bold text-[var(--brand)] uppercase tracking-wider">
+            04 · EXPOSURE MODEL
+          </span>
+          <h2 className="text-2xl font-bold tracking-tight text-[var(--text)] mt-1">
+            Cap runaway spend automatically
+          </h2>
+        </div>
+        <span className="text-[12px] font-mono text-[var(--muted)]">Breaker trips at 4 identical calls</span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
-        {/* Inputs */}
-        <div className="md:col-span-6 border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--surface-1)] p-5 space-y-4">
-          <span className="font-mono text-[11px] text-[var(--muted)] uppercase tracking-wider block font-semibold">
-            Fleet parameters (editable)
-          </span>
-
-          <div className="space-y-3 text-[12px] font-mono">
-            <div>
-              <label htmlFor="calc-active-agents" className="text-[var(--muted)] block mb-1">
-                Active agents in fleet
-              </label>
-              <input
-                id="calc-active-agents"
-                aria-label="Active agents in fleet"
-                type="number"
-                min="1"
-                max="500"
-                value={agentCount}
-                onChange={(e) => setAgentCount(Math.max(1, parseInt(e.target.value) || 1))}
-                className="w-full p-2 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="calc-cost-per-turn" className="text-[var(--muted)] block mb-1">
-                Estimated cost per tool turn ($)
-              </label>
-              <input
-                id="calc-cost-per-turn"
-                aria-label="Estimated cost per tool turn in dollars"
-                type="number"
-                step="0.01"
-                min="0.01"
-                max="5"
-                value={costPerTurn}
-                onChange={(e) => setCostPerTurn(Math.max(0.001, parseFloat(e.target.value) || 0.01))}
-                className="w-full p-2 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="calc-loop-iterations" className="text-[var(--muted)] block mb-1">
-                Loop iterations before manual detection (without breaker)
-              </label>
-              <input
-                id="calc-loop-iterations"
-                aria-label="Loop iterations before manual detection without breaker"
-                type="number"
-                min="5"
-                max="300"
-                value={loopsWithoutBreaker}
-                onChange={(e) => setLoopsWithoutBreaker(Math.max(5, parseInt(e.target.value) || 5))}
-                className="w-full p-2 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="calc-incident-rate" className="text-[var(--muted)] block mb-1">
-                Incident rate per month
-              </label>
-              <input
-                id="calc-incident-rate"
-                aria-label="Incident rate per month"
-                type="number"
-                min="1"
-                max="100"
-                value={incidentsPerMonth}
-                onChange={(e) => setIncidentsPerMonth(Math.max(1, parseInt(e.target.value) || 1))}
-                className="w-full p-2 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)]"
-              />
-            </div>
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
+        <div className="md:col-span-5 border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--surface-1)] p-4 space-y-3 font-mono text-[12px]">
+          <div>
+            <label htmlFor="calc-cost-per-turn" className="text-[var(--muted)] block mb-1 text-[11px]">
+              Cost per turn ($)
+            </label>
+            <input
+              id="calc-cost-per-turn"
+              type="number"
+              step="0.01"
+              min="0.01"
+              max="5"
+              value={costPerTurn}
+              onChange={(e) => setCostPerTurn(Math.max(0.001, parseFloat(e.target.value) || 0.01))}
+              className="w-full h-9 px-3 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)]"
+            />
+          </div>
+          <div>
+            <label htmlFor="calc-loop-iterations" className="text-[var(--muted)] block mb-1 text-[11px]">
+              Uncapped loop turns
+            </label>
+            <input
+              id="calc-loop-iterations"
+              type="number"
+              min="5"
+              max="300"
+              value={loopsWithoutBreaker}
+              onChange={(e) => setLoopsWithoutBreaker(Math.max(5, parseInt(e.target.value, 10) || 5))}
+              className="w-full h-9 px-3 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)]"
+            />
+          </div>
+          <div>
+            <label htmlFor="calc-incident-rate" className="text-[var(--muted)] block mb-1 text-[11px]">
+              Incidents / month
+            </label>
+            <input
+              id="calc-incident-rate"
+              type="number"
+              min="1"
+              max="100"
+              value={incidentsPerMonth}
+              onChange={(e) => setIncidentsPerMonth(Math.max(1, parseInt(e.target.value, 10) || 1))}
+              className="w-full h-9 px-3 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)]"
+            />
           </div>
         </div>
 
-        {/* Results Display */}
-        <div className="md:col-span-6 border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--surface-1)] p-5 space-y-4 font-mono">
-          <span className="text-[11px] text-[var(--muted)] uppercase tracking-wider block font-semibold">
-            Exposure comparison
-          </span>
+        <div className="md:col-span-7 border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--surface-1)] p-5 flex flex-col justify-between gap-4 font-mono">
+          <div className="space-y-3">
+            <div>
+              <div className="flex justify-between text-[12px] mb-1">
+                <span className="text-[var(--muted)]">Without breaker ({loopsWithoutBreaker} turns)</span>
+                <span className="font-bold text-[var(--critical)] tabular-nums">${unhaltedCost.toFixed(2)} / mo</span>
+              </div>
+              <div className="h-2.5 rounded-full bg-[var(--surface-3)] overflow-hidden">
+                <div className="h-full bg-[var(--critical)] w-full" />
+              </div>
+            </div>
 
-          <div className="p-4 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)] space-y-1">
-            <span className="text-[11px] text-[var(--muted)] block">Exposure without circuit breaker</span>
-            <span className="text-[24px] font-bold text-[var(--critical)] block tabular-nums">
-              ${monthlyExposureUnhalted.toFixed(2)}
-            </span>
-            <span className="text-[11px] text-[var(--muted)] block">
-              {incidentsPerMonth} incidents × {loopsWithoutBreaker} iterations @ ${costPerTurn.toFixed(3)}
-            </span>
+            <div>
+              <div className="flex justify-between text-[12px] mb-1">
+                <span className="text-[var(--muted)]">With AgentFuse (4 turns)</span>
+                <span className="font-bold text-[var(--ok)] tabular-nums">${haltedCost.toFixed(2)} / mo</span>
+              </div>
+              <div className="h-2.5 rounded-full bg-[var(--surface-3)] overflow-hidden">
+                <div className="h-full bg-[var(--ok)]" style={{ width: `${Math.max(4, pct)}%` }} />
+              </div>
+            </div>
           </div>
 
-          <div className="p-4 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)] space-y-1">
-            <span className="text-[11px] text-[var(--muted)] block">
-              Spend at pause with AgentFuse (stopped at 4 iterations)
-            </span>
-            <span className="text-[24px] font-bold text-[var(--ok)] block tabular-nums">
-              ${monthlyExposureHalted.toFixed(2)}
-            </span>
-            <span className="text-[11px] text-[var(--muted)] block">
-              {incidentsPerMonth} incidents × 4 iterations @ ${costPerTurn.toFixed(3)}
-            </span>
-          </div>
-
-          <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between text-[13px]">
-            <span className="text-[var(--text)] font-semibold">Exposure reduction</span>
-            <span className="text-[var(--ok)] font-bold tabular-nums">
-              ${exposureDelta.toFixed(2)} / mo
-            </span>
+          <div className="pt-3 border-t border-[var(--border)] flex items-center justify-between text-[13px]">
+            <span className="text-[var(--text)] font-sans font-semibold">Monthly exposure capped</span>
+            <span className="text-[18px] font-bold text-[var(--ok)] tabular-nums">-${saved.toFixed(2)} / mo</span>
           </div>
         </div>
       </div>

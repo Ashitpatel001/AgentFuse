@@ -3,8 +3,10 @@ import http.server
 import socketserver
 import threading
 import json
+import socket
 import time
 import uuid
+from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
@@ -92,92 +94,108 @@ def test_full_end_to_end_launch_scenario():
     assert res_whoami.json()["org_id"] == org_id
 
     # Step 2: Register Outbound Alert Webhook
-    res_hook = client.post("/api/webhooks", json={
-        "url": "http://127.0.0.1:8889/webhook",
-        "target_type": "slack",
-        "min_severity": "HIGH",
-        "escalation_timeout_minutes": 15
-    }, headers=admin_headers)
-    assert res_hook.status_code == 200
-    webhook_id = res_hook.json()["webhook_id"]
+    webhook_url = "https://hooks.example.test/webhook"
+    orig_getaddrinfo = socket.getaddrinfo
+    orig_httpx_post = httpx.Client.post
 
-    # Step 3: Run Multi-Agent Workload
-    run_stuck = f"e2e_stuck_{uuid.uuid4().hex[:6]}"
-    run_budget = f"e2e_budget_{uuid.uuid4().hex[:6]}"
-    run_healthy = f"e2e_healthy_{uuid.uuid4().hex[:6]}"
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        if host == "hooks.example.test":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        return orig_getaddrinfo(host, port, *args, **kwargs)
 
-    # 3A. Ingest Stuck Loop Agent
-    save_run(AgentRun(run_id=run_stuck, agent_id="support_agent", framework="langgraph", status="running", protection_mode="ACTIVE"))
-    collector.ingest_event(RuntimeEvent(
-        run_id=run_stuck, agent_id="support_agent", framework="langgraph",
-        event_type="RUN_STARTED", sequence_number=0, idempotency_key=f"{run_stuck}_0", status="pending"
-    ))
-    for seq in range(1, 6):
+    def forward_webhook_post(self, url, *args, **kwargs):
+        if str(url) == webhook_url:
+            url = "http://127.0.0.1:8889/webhook"
+        return orig_httpx_post(self, url, *args, **kwargs)
+
+    with patch("socket.getaddrinfo", side_effect=fake_getaddrinfo), \
+         patch.object(httpx.Client, "post", new=forward_webhook_post):
+        res_hook = client.post("/api/webhooks", json={
+            "url": webhook_url,
+            "target_type": "slack",
+            "min_severity": "HIGH",
+            "escalation_timeout_minutes": 15
+        }, headers=admin_headers)
+        assert res_hook.status_code == 200
+        webhook_id = res_hook.json()["webhook_id"]
+
+        # Step 3: Run Multi-Agent Workload
+        run_stuck = f"e2e_stuck_{uuid.uuid4().hex[:6]}"
+        run_budget = f"e2e_budget_{uuid.uuid4().hex[:6]}"
+        run_healthy = f"e2e_healthy_{uuid.uuid4().hex[:6]}"
+
+        # 3A. Ingest Stuck Loop Agent
+        save_run(AgentRun(run_id=run_stuck, agent_id="support_agent", framework="langgraph", status="running", protection_mode="ACTIVE"))
         collector.ingest_event(RuntimeEvent(
             run_id=run_stuck, agent_id="support_agent", framework="langgraph",
-            event_type="TOOL_CALL_COMPLETED", sequence_number=seq,
-            idempotency_key=f"{run_stuck}_{seq}", status="success",
-            tool="query_crm", arguments_hash="hash_same_crm_id", response_hash="hash_same_empty"
+            event_type="RUN_STARTED", sequence_number=0, idempotency_key=f"{run_stuck}_0", status="pending"
         ))
+        for seq in range(1, 6):
+            collector.ingest_event(RuntimeEvent(
+                run_id=run_stuck, agent_id="support_agent", framework="langgraph",
+                event_type="TOOL_CALL_COMPLETED", sequence_number=seq,
+                idempotency_key=f"{run_stuck}_{seq}", status="success",
+                tool="query_crm", arguments_hash="hash_same_crm_id", response_hash="hash_same_empty"
+            ))
 
-    # 3B. Ingest Budget Overrun Agent
-    save_run(AgentRun(run_id=run_budget, agent_id="billing_agent", framework="langgraph", status="running", protection_mode="ACTIVE"))
-    collector.ingest_event(RuntimeEvent(
-        run_id=run_budget, agent_id="billing_agent", framework="langgraph",
-        event_type="RUN_STARTED", sequence_number=0, idempotency_key=f"{run_budget}_0", status="pending"
-    ))
-    for seq in range(1, 4):
+        # 3B. Ingest Budget Overrun Agent
+        save_run(AgentRun(run_id=run_budget, agent_id="billing_agent", framework="langgraph", status="running", protection_mode="ACTIVE"))
         collector.ingest_event(RuntimeEvent(
             run_id=run_budget, agent_id="billing_agent", framework="langgraph",
-            event_type="TOOL_CALL_COMPLETED", sequence_number=seq,
-            idempotency_key=f"{run_budget}_{seq}", status="success",
-            tool="bulk_llm_inference", cost=0.45,
-            tokens=TokenUsage(prompt=12000, completion=4000, total=16000)
+            event_type="RUN_STARTED", sequence_number=0, idempotency_key=f"{run_budget}_0", status="pending"
         ))
+        for seq in range(1, 4):
+            collector.ingest_event(RuntimeEvent(
+                run_id=run_budget, agent_id="billing_agent", framework="langgraph",
+                event_type="TOOL_CALL_COMPLETED", sequence_number=seq,
+                idempotency_key=f"{run_budget}_{seq}", status="success",
+                tool="bulk_llm_inference", cost=0.45,
+                tokens=TokenUsage(prompt=12000, completion=4000, total=16000)
+            ))
 
-    # 3C. Ingest Healthy Agent
-    save_run(AgentRun(run_id=run_healthy, agent_id="healthy_worker", framework="crewai", status="running", protection_mode="ACTIVE"))
-    collector.ingest_event(RuntimeEvent(
-        run_id=run_healthy, agent_id="healthy_worker", framework="crewai",
-        event_type="RUN_STARTED", sequence_number=0, idempotency_key=f"{run_healthy}_0", status="pending"
-    ))
-    for seq in range(1, 4):
+        # 3C. Ingest Healthy Agent
+        save_run(AgentRun(run_id=run_healthy, agent_id="healthy_worker", framework="crewai", status="running", protection_mode="ACTIVE"))
         collector.ingest_event(RuntimeEvent(
             run_id=run_healthy, agent_id="healthy_worker", framework="crewai",
-            event_type="TOOL_CALL_COMPLETED", sequence_number=seq,
-            idempotency_key=f"{run_healthy}_{seq}", status="success",
-            tool=f"step_tool_{seq}", arguments_hash=f"hash_arg_{seq}", response_hash=f"hash_resp_{seq}",
-            cost=0.01, tokens=TokenUsage(prompt=200, completion=100, total=300)
+            event_type="RUN_STARTED", sequence_number=0, idempotency_key=f"{run_healthy}_0", status="pending"
         ))
+        for seq in range(1, 4):
+            collector.ingest_event(RuntimeEvent(
+                run_id=run_healthy, agent_id="healthy_worker", framework="crewai",
+                event_type="TOOL_CALL_COMPLETED", sequence_number=seq,
+                idempotency_key=f"{run_healthy}_{seq}", status="success",
+                tool=f"step_tool_{seq}", arguments_hash=f"hash_arg_{seq}", response_hash=f"hash_resp_{seq}",
+                cost=0.01, tokens=TokenUsage(prompt=200, completion=100, total=300)
+            ))
 
-    collector._queue.join()
+        collector._queue.join()
 
-    # Step 4: Verify Circuit Breaker Trips (with retry for async worker completion under heavy load)
-    run_stuck_db = None
-    for _ in range(10):
-        run_stuck_db = get_run(run_stuck)
-        if run_stuck_db.status in ["pause_requested", "paused"]:
-            break
-        time.sleep(0.5)
+        # Step 4: Verify Circuit Breaker Trips (with retry for async worker completion under heavy load)
+        run_stuck_db = None
+        for _ in range(10):
+            run_stuck_db = get_run(run_stuck)
+            if run_stuck_db.status in ["pause_requested", "paused"]:
+                break
+            time.sleep(0.5)
 
-    run_budget_db = get_run(run_budget)
-    run_healthy_db = get_run(run_healthy)
+        run_budget_db = get_run(run_budget)
+        run_healthy_db = get_run(run_healthy)
 
-    assert run_stuck_db.status in ["pause_requested", "paused"]
-    assert run_budget_db.status in ["pause_requested", "paused"]
-    assert run_healthy_db.status == "running"
+        assert run_stuck_db.status in ["pause_requested", "paused"]
+        assert run_budget_db.status in ["pause_requested", "paused"]
+        assert run_healthy_db.status == "running"
 
-    # Step 5: Verify Webhook Alerting (async dispatch worker queue)
-    delivered = []
-    for _ in range(25):
-        delivered = [p for p in CAPTURED_WEBHOOKS if run_stuck in json.dumps(p["payload"])]
-        if delivered:
-            break
-        time.sleep(0.1)
+        # Step 5: Verify Webhook Alerting (async dispatch worker queue)
+        delivered = []
+        for _ in range(25):
+            delivered = [p for p in CAPTURED_WEBHOOKS if run_stuck in json.dumps(p["payload"])]
+            if delivered:
+                break
+            time.sleep(0.1)
 
-    assert len(delivered) >= 1
-    slack_blocks = delivered[0]["payload"]["blocks"]
-    assert any("STUCK_LOOP" in json.dumps(b) for b in slack_blocks)
+        assert len(delivered) >= 1
+        slack_blocks = delivered[0]["payload"]["blocks"]
+        assert any("STUCK_LOOP" in json.dumps(b) for b in slack_blocks)
 
     # Step 6: Recovery Plan Generation & Approval
     incidents = [i for i in get_incidents() if i.run_id == run_stuck]
@@ -211,3 +229,6 @@ def test_full_end_to_end_launch_scenario():
     assert "text/csv" in res_export_csv.headers["content-type"]
     assert "incident_id" in res_export_csv.text
     assert "audit_action" in res_export_csv.text
+
+    # Cleanup webhook config so subsequent tests do not inherit stale URLs
+    client.delete(f"/api/webhooks/{webhook_id}", headers=admin_headers)

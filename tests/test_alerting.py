@@ -12,7 +12,7 @@ from agentfuse.models.alerting import WebhookConfig, NotificationRecord
 from agentfuse.alerting.dispatcher import alert_dispatcher, AlertDispatcher
 from agentfuse.storage.postgres import (
     save_webhook_config, get_webhook_configs_by_org, get_notifications_by_org,
-    save_incident, save_run, init_db
+    save_incident, save_run, init_db, get_connection
 )
 from agentfuse.config import settings
 
@@ -21,6 +21,15 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def setup_test_db():
     init_db()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM webhook_configs;")
+        conn.commit()
+    yield
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM webhook_configs;")
+        conn.commit()
 
 def test_webhook_crud_and_rbac():
     admin_headers = {"X-API-Key": "dev-admin-key"}
@@ -131,7 +140,16 @@ def test_alert_dispatcher_severity_filtering():
         threshold=4,
         status="OPEN"
     )
-    with patch("httpx.Client.post") as mock_post:
+    import socket
+    orig_getaddrinfo = socket.getaddrinfo
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        if host == "mock-slack.local":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        return orig_getaddrinfo(host, port, *args, **kwargs)
+
+    with patch("socket.getaddrinfo", side_effect=fake_getaddrinfo), \
+         patch("httpx.Client.post") as mock_post:
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_resp.text = "ok"

@@ -1,43 +1,38 @@
 export default function RecoverySection() {
   return (
     <section className="max-w-6xl mx-auto px-6 pt-12 border-t border-[var(--border)]">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-5 space-y-3">
-          <span className="font-mono text-[12px] font-bold text-[var(--brand)] uppercase tracking-wider block">
-            03
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div className="lg:col-span-5 space-y-2.5">
+          <span className="font-mono text-[11px] font-bold text-[var(--brand)] uppercase tracking-wider">
+            03 · HUMAN-IN-THE-LOOP
           </span>
           <h2 className="text-2xl font-bold tracking-tight text-[var(--text)]">
-            A human decides what resumes
+            Approve recovery with full audit proof
           </h2>
-          <p className="text-[14px] text-[var(--muted)] leading-relaxed">
-            When execution pauses, AgentFuse constructs a deterministic recovery plan backed by
-            historical Bayesian frequency stats. An operator reviews the evidence and approves or
-            rejects the action. Every decision is immutably logged to an audit trail.
+          <p className="text-[13px] text-[var(--muted)] leading-relaxed">
+            Every paused run builds a deterministic recovery plan with verified historical trust and immutable operator attribution.
           </p>
         </div>
 
-        <div className="lg:col-span-7 border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--surface-1)] p-4 relative font-mono text-[12px] space-y-3">
-          <span className="absolute top-3 right-3 text-[10px] text-[var(--muted)] px-1.5 py-0.5 rounded bg-[var(--surface-2)] border border-[var(--border)]">
-            Sample data
-          </span>
-          <div className="p-3 rounded bg-[var(--surface-2)] border border-[var(--border)] space-y-2">
-            <div className="flex justify-between items-center">
+        <div className="lg:col-span-7 border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--surface-1)] p-4 font-mono text-[12px] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-[var(--radius-control)] bg-[var(--surface-2)] border border-[var(--border)]">
+            <div>
               <span className="font-bold text-[var(--text)]">Action: RESUME</span>
-              <span className="text-[var(--ok)] text-[11px]">Worked 8 of 10 times for this pattern</span>
+              <span className="ml-3 text-[var(--ok)] text-[11px]">8/10 verified</span>
             </div>
-            <div className="flex gap-2 pt-2">
-              <span className="px-2.5 py-1 rounded bg-[var(--text)] text-[var(--bg)] text-[11px] font-medium">
+            <div className="flex gap-2">
+              <span className="px-2.5 py-1 rounded-[var(--radius-control)] bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] font-sans text-[11px] font-semibold">
                 Approve
               </span>
-              <span className="px-2.5 py-1 rounded border border-[var(--border)] text-[var(--muted)] text-[11px]">
+              <span className="px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border)] text-[var(--muted)] font-sans text-[11px]">
                 Reject
               </span>
             </div>
           </div>
 
-          <div className="border-t border-[var(--border)] pt-2 text-[11px] text-[var(--muted)] space-y-1">
-            <div>[2026-11-22T19:40:02Z] PLAN_APPROVED by operator_2 (HUMAN): SUCCESS</div>
-            <div>[2026-11-22T19:40:03Z] RESUMED by SYSTEM: SUCCESS</div>
+          <div className="text-[11px] text-[var(--muted)] flex flex-wrap justify-between gap-2 px-1">
+            <span>PLAN_APPROVED · admin@acme.io (HUMAN)</span>
+            <span className="text-[var(--ok)]">RESUMED · SUCCESS</span>
           </div>
         </div>
       </div>

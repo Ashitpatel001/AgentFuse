@@ -3,6 +3,25 @@
 @import "../../design/tokens.css";
 @import "tailwindcss";
 
+@theme {
+  --color-bg-base: var(--bg);
+  --color-bg-raised: var(--surface-1);
+  --color-bg-overlay: var(--surface-2);
+  --color-bg-elevated: var(--surface-3);
+
+  --color-border-subtle: var(--border);
+  --color-border-default: var(--border);
+  --color-border-strong: var(--border-strong);
+
+  --color-text-primary: var(--text);
+  --color-text-secondary: var(--text);
+  --color-text-tertiary: var(--muted);
+  --color-text-muted: var(--muted);
+
+  --color-accent: var(--info);
+  --color-accent-hover: #709ef4;
+}
+
 @layer base {
   * {
     border-color: var(--border);
@@ -23,7 +42,7 @@
     background-color: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
-    font-size: var(--text-sm); /* Body 13-14px in the dashboard */
+    font-size: var(--text-sm);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -34,7 +53,6 @@
     font-family: var(--font-mono);
   }
 
-  /* All numbers tabular */
   .tabular-nums,
   [data-numeric] {
     font-variant-numeric: tabular-nums;
@@ -42,6 +60,15 @@
 
   select, input, textarea {
     color-scheme: dark;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(2px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .animate-fade-in {
+    animation: fadeIn 150ms var(--ease-standard) both;
   }
 
   @keyframes sseFlash {
@@ -58,8 +85,14 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .animate-fade-in,
     .row-sse-flash {
       animation: none !important;
     }
   }
+}
+
+.bg-dot-grid {
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  background-size: 16px 16px;
 }

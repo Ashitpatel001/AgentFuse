@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { useAuth } from "../components/AuthGate";
+import { useAuth } from "../context/AuthContext";
 
 export type Role = "VIEWER" | "OPERATOR" | "ADMIN" | "UNKNOWN";
 

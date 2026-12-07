@@ -1,6 +1,6 @@
 /**
  * AgentFuse Design Tokens
- * Single source of truth for both Dashboard (Dark) and Marketing Site (Light)
+ * Single source of truth for Dashboard Console (Dark) and Marketing Site (Light)
  */
 
 :root {
@@ -16,7 +16,7 @@
   --text-lg: 20px;
   --text-xl: 28px;
   --text-2xl: 40px;
-  --text-h1: 60px; /* 56-64px for site H1 */
+  --text-h1: 56px;
 
   /* Spacing Grid (4px base) */
   --space-1: 4px;
@@ -34,25 +34,25 @@
   --control-height: 32px;
   --control-height-lg: 36px;
 
-  /* Border Radius: 6px controls, 8px panels, never above 12px */
+  /* Border Radius */
   --radius-xs: 3px;
   --radius-sm: 4px;
   --radius-control: 6px;
   --radius-panel: 8px;
   --radius-max: 12px;
 
-  /* Motion: 120-200ms, respect prefers-reduced-motion */
+  /* Motion */
   --duration-fast: 120ms;
   --duration-base: 150ms;
   --duration-slow: 200ms;
   --ease-standard: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Brand: ONLY for logomark, focus ring, text selection; NEVER for status */
+  /* Brand: reserved for mark, focus ring, selection, active rail */
   --brand: #FF5A1F;
   --brand-focus: #FF5A1F;
   --brand-selection: rgba(255, 90, 31, 0.20);
 
-  /* Semantic Status Colors (Used consistently across dark and light) */
+  /* Semantic Status Colors */
   --critical: #F0524F;
   --critical-surface: rgba(240, 82, 79, 0.12);
   --critical-border: rgba(240, 82, 79, 0.28);
@@ -71,90 +71,89 @@
 }
 
 /* ==========================================================================
-   Dashboard Palette (Dark only, no theme toggle)
+   Console Palette (Dark-first, low-glare observability surfaces)
    ========================================================================== */
 :root,
 [data-theme="dark"],
 .theme-dark {
-  --bg: #0B0C0E;
-  --surface-1: #101216;
-  --surface-2: #15181D;
-  --surface-3: #1B1F26;
+  --bg: #09090B;
+  --surface-1: #111216;
+  --surface-2: #16181E;
+  --surface-3: #1E2129;
 
-  --border: #23272F;
-  --border-strong: #2F343E;
+  --border: #252831;
+  --border-strong: #343946;
+  --grid-dot: rgba(255, 255, 255, 0.06);
 
-  --text: #E7E9EE;
-  --muted: #9AA1AE;
+  --text: #F0F2F5;
+  --muted: #9CA3AF;
   --faint: #6B7280;
 
   /* Buttons */
-  --btn-primary-bg: #F0F2F5;
-  --btn-primary-text: #0B0C0E;
+  --btn-primary-bg: #F4F4F5;
+  --btn-primary-text: #09090B;
   --btn-primary-hover: #FFFFFF;
 
-  --btn-secondary-bg: #15181D;
-  --btn-secondary-border: #23272F;
-  --btn-secondary-text: #E7E9EE;
-  --btn-secondary-hover: #1B1F26;
+  --btn-secondary-bg: #16181E;
+  --btn-secondary-border: #252831;
+  --btn-secondary-text: #F0F2F5;
+  --btn-secondary-hover: #1E2129;
 
   --btn-danger-bg: rgba(240, 82, 79, 0.14);
   --btn-danger-border: rgba(240, 82, 79, 0.35);
   --btn-danger-text: #F0524F;
   --btn-danger-hover: rgba(240, 82, 79, 0.24);
 
-  --btn-ghost-text: #9AA1AE;
-  --btn-ghost-hover-bg: #15181D;
-  --btn-ghost-hover-text: #E7E9EE;
+  --btn-ghost-text: #9CA3AF;
+  --btn-ghost-hover-bg: #16181E;
+  --btn-ghost-hover-text: #F0F2F5;
 
-  /* Overlays & Popovers */
-  --shadow-dialog: 0 16px 36px -8px rgba(0, 0, 0, 0.55), 0 0 0 1px #2F343E;
-  --shadow-popover: 0 8px 24px -4px rgba(0, 0, 0, 0.45), 0 0 0 1px #23272F;
+  /* Overlays */
+  --shadow-dialog: 0 16px 36px -8px rgba(0, 0, 0, 0.6), 0 0 0 1px #343946;
+  --shadow-popover: 0 8px 24px -4px rgba(0, 0, 0, 0.45), 0 0 0 1px #252831;
 }
 
 /* ==========================================================================
-   Marketing Site Palette (Light)
+   Marketing Site Palette (Light Editorial + Dark Product Frames)
    ========================================================================== */
 [data-theme="light"],
 .theme-light {
   --bg: #FAFAF8;
   --surface-1: #FFFFFF;
-  --surface-2: #F5F4F0;
-  --surface-3: #EFECE6;
+  --surface-2: #F4F3EF;
+  --surface-3: #ECEAE3;
 
-  --border: #E7E5E0;
-  --border-strong: #D6D3CC;
+  --border: #E5E3DC;
+  --border-strong: #D4D0C7;
+  --grid-dot: rgba(17, 17, 19, 0.06);
 
   --text: #111113;
-  --muted: #5E6168;
-  --faint: #8E929B;
+  --muted: #5C5F66;
+  --faint: #8C9099;
 
-  /* Buttons: near-black on white */
+  /* Buttons */
   --btn-primary-bg: #111113;
   --btn-primary-text: #FAFAF8;
-  --btn-primary-hover: #222226;
+  --btn-primary-hover: #252529;
 
   --btn-secondary-bg: #FFFFFF;
-  --btn-secondary-border: #E7E5E0;
+  --btn-secondary-border: #E5E3DC;
   --btn-secondary-text: #111113;
-  --btn-secondary-hover: #F5F4F0;
+  --btn-secondary-hover: #F4F3EF;
 
   --btn-danger-bg: rgba(240, 82, 79, 0.08);
   --btn-danger-border: rgba(240, 82, 79, 0.24);
   --btn-danger-text: #D63936;
   --btn-danger-hover: rgba(240, 82, 79, 0.16);
 
-  --btn-ghost-text: #5E6168;
-  --btn-ghost-hover-bg: #F5F4F0;
+  --btn-ghost-text: #5C5F66;
+  --btn-ghost-hover-bg: #F4F3EF;
   --btn-ghost-hover-text: #111113;
 
-  --shadow-dialog: 0 16px 36px -8px rgba(0, 0, 0, 0.10), 0 0 0 1px #E7E5E0;
-  --shadow-popover: 0 8px 24px -4px rgba(0, 0, 0, 0.06), 0 0 0 1px #E7E5E0;
+  --shadow-dialog: 0 16px 36px -8px rgba(0, 0, 0, 0.10), 0 0 0 1px #E5E3DC;
+  --shadow-popover: 0 8px 24px -4px rgba(0, 0, 0, 0.06), 0 0 0 1px #E5E3DC;
 }
 
-/* ==========================================================================
-   Base Accessibility & Global Resets
-   ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
     animation-duration: 0.01ms !important;
@@ -164,7 +163,6 @@
   }
 }
 
-/* Tabular figures on all numbers */
 .tabular-nums,
 [data-tabular="true"] {
   font-variant-numeric: tabular-nums;

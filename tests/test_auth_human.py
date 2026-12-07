@@ -91,7 +91,7 @@ def test_logout_revokes_session():
     c = TestClient(app)
     c.post("/api/auth/login", json={"email": email, "password": pw})
     assert c.get("/api/auth/me").status_code == 200
-    assert c.post("/api/auth/logout").status_code == 200
+    assert c.post("/api/auth/logout", headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 200
     # Cookie cleared client-side and revoked server-side.
     assert c.get("/api/auth/me").status_code in (401, 403)
 
@@ -101,7 +101,11 @@ def test_invite_and_accept_flow_single_use():
     admin = TestClient(app)
     admin.post("/api/auth/login", json={"email": email, "password": pw})
 
-    inv = admin.post("/api/invitations", json={"email": "op@acme.test", "role": "OPERATOR"})
+    inv = admin.post(
+        "/api/invitations",
+        json={"email": "op@acme.test", "role": "OPERATOR"},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
     assert inv.status_code == 200, inv.text
     token = inv.json()["invite_token"]
 
