@@ -19,7 +19,8 @@ from agentfuse.config import settings
 client = TestClient(app)
 
 @pytest.fixture(autouse=True)
-def setup_test_db():
+def setup_test_db(monkeypatch):
+    monkeypatch.setattr(settings, "ALLOW_DEV_TOKENS", True)
     init_db()
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -32,43 +33,52 @@ def setup_test_db():
         conn.commit()
 
 def test_webhook_crud_and_rbac():
+    import socket
+    orig_getaddrinfo = socket.getaddrinfo
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        if host == "hooks.slack.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        return orig_getaddrinfo(host, port, *args, **kwargs)
+
     admin_headers = {"X-API-Key": "dev-admin-key"}
     operator_headers = {"X-API-Key": "dev-operator-key"}
     viewer_headers = {"X-API-Key": "dev-viewer-key"}
 
-    # 1. Non-admin cannot register webhook
-    res = client.post("/api/webhooks", json={"url": "https://hooks.slack.com/services/T00/B00/X00"}, headers=viewer_headers)
-    assert res.status_code == 403
+    with patch("socket.getaddrinfo", side_effect=fake_getaddrinfo):
+        # 1. Non-admin cannot register webhook
+        res = client.post("/api/webhooks", json={"url": "https://hooks.slack.com/services/T00/B00/X00"}, headers=viewer_headers)
+        assert res.status_code == 403
 
-    res = client.post("/api/webhooks", json={"url": "https://hooks.slack.com/services/T00/B00/X00"}, headers=operator_headers)
-    assert res.status_code == 403
+        res = client.post("/api/webhooks", json={"url": "https://hooks.slack.com/services/T00/B00/X00"}, headers=operator_headers)
+        assert res.status_code == 403
 
-    # 2. Admin registers webhook
-    res = client.post("/api/webhooks", json={
-        "url": "https://hooks.slack.com/services/T00/B00/X00",
-        "target_type": "slack",
-        "min_severity": "HIGH",
-        "escalation_timeout_minutes": 15
-    }, headers=admin_headers)
-    assert res.status_code == 200
-    webhook_data = res.json()
-    assert webhook_data["target_type"] == "slack"
-    assert webhook_data["url"] == "https://hooks.slack.com/services/T00/B00/X00"
-    assert webhook_data["org_id"] == "default_org"
-    webhook_id = webhook_data["webhook_id"]
+        # 2. Admin registers webhook
+        res = client.post("/api/webhooks", json={
+            "url": "https://hooks.slack.com/services/T00/B00/X00",
+            "target_type": "slack",
+            "min_severity": "HIGH",
+            "escalation_timeout_minutes": 15
+        }, headers=admin_headers)
+        assert res.status_code == 200
+        webhook_data = res.json()
+        assert webhook_data["target_type"] == "slack"
+        assert webhook_data["url"] == "https://hooks.slack.com/services/T00/B00/X00"
+        assert webhook_data["org_id"] == "default_org"
+        webhook_id = webhook_data["webhook_id"]
 
-    # 3. Admin lists webhooks
-    res = client.get("/api/webhooks", headers=admin_headers)
-    assert res.status_code == 200
-    assert any(w["webhook_id"] == webhook_id for w in res.json())
+        # 3. Admin lists webhooks
+        res = client.get("/api/webhooks", headers=admin_headers)
+        assert res.status_code == 200
+        assert any(w["webhook_id"] == webhook_id for w in res.json())
 
-    # 4. Admin deletes webhook
-    res = client.delete(f"/api/webhooks/{webhook_id}", headers=admin_headers)
-    assert res.status_code == 200
+        # 4. Admin deletes webhook
+        res = client.delete(f"/api/webhooks/{webhook_id}", headers=admin_headers)
+        assert res.status_code == 200
 
-    # 5. Delete again returns 404
-    res = client.delete(f"/api/webhooks/{webhook_id}", headers=admin_headers)
-    assert res.status_code == 404
+        # 5. Delete again returns 404
+        res = client.delete(f"/api/webhooks/{webhook_id}", headers=admin_headers)
+        assert res.status_code == 404
 
 def test_alert_dispatcher_severity_filtering():
     """Verify that alert_dispatcher only triggers on HIGH or CRITICAL severity."""

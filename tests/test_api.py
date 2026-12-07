@@ -11,6 +11,12 @@ import uuid
 
 client = TestClient(app)
 
+
+@pytest.fixture(autouse=True)
+def _enable_dev_tokens(monkeypatch):
+    monkeypatch.setattr(settings, "ALLOW_DEV_TOKENS", True)
+
+
 @pytest.fixture
 def mock_db():
     with patch('agentfuse.server.api.get_all_runs') as m_runs, \

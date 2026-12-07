@@ -45,7 +45,8 @@ def should_continue(state: AgentState):
     return "safety_gate"
 
 @pytest.fixture(autouse=True)
-def clean_db():
+def clean_db(monkeypatch):
+    monkeypatch.setattr(settings, "ALLOW_DEV_TOKENS", True)
     from agentfuse.storage.postgres import init_db, get_connection
     init_db()
     with get_connection() as conn:

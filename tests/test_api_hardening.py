@@ -6,6 +6,12 @@ from agentfuse.server.api import app
 from unittest.mock import patch
 from agentfuse.config import settings
 
+
+@pytest.fixture(autouse=True)
+def _enable_dev_tokens(monkeypatch):
+    monkeypatch.setattr(settings, "ALLOW_DEV_TOKENS", True)
+
+
 def test_api_health_readiness():
     client = TestClient(app)
     
