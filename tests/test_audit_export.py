@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from fastapi.testclient import TestClient
 
 from agentfuse.server.api import app
+from agentfuse.config import settings
 from agentfuse.models.incident import Incident
 from agentfuse.models.run import AgentRun
 from agentfuse.models.protection import AuditEvent
@@ -17,7 +18,8 @@ from agentfuse.storage.postgres import (
 client = TestClient(app)
 
 @pytest.fixture(autouse=True)
-def setup_db():
+def setup_db(monkeypatch):
+    monkeypatch.setattr(settings, "ALLOW_DEV_TOKENS", True)
     init_db()
 
 def test_audit_export_rbac():
